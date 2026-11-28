@@ -15,6 +15,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   statSync,
   writeFileSync,
@@ -32,6 +33,49 @@ const SCREENSHOT_MAX_COUNT = 4;
 function fail(message) {
   console.error("main.ts: " + message);
   process.exit(1);
+}
+
+function checkShotsManifest(shotsDir) {
+  const manifestPath = join(here, "shots.json");
+  if (!existsSync(manifestPath)) fail("missing shots.json manifest");
+  let entries;
+  try {
+    entries = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (err) {
+    fail("shots.json is not valid JSON: " + err.message);
+  }
+  if (!Array.isArray(entries) || entries.length === 0) {
+    fail("shots.json lists no screenshots");
+  }
+  for (const entry of entries) {
+    const file = entry && entry.file;
+    if (!file) {
+      fail("shots.json entry has no file name: " + JSON.stringify(entry));
+    }
+    const shotPath = join(shotsDir, file);
+    if (!existsSync(shotPath)) {
+      fail(
+        "shots.json lists " +
+          file +
+          " but screenshots/" +
+          file +
+          " does not exist"
+      );
+    }
+    const head = readFileSync(shotPath).subarray(0, 3);
+    if (
+      head.length < 3 ||
+      head[0] !== 0xff ||
+      head[1] !== 0xd8 ||
+      head[2] !== 0xff
+    ) {
+      fail(
+        "screenshot " +
+          file +
+          " does not start with the JPEG magic bytes (FF D8 FF)"
+      );
+    }
+  }
 }
 
 function preflight() {
@@ -76,6 +120,7 @@ function preflight() {
       );
     }
   }
+  checkShotsManifest(shotsDir);
   return shots;
 }
 
@@ -108,6 +153,19 @@ function main() {
   console.log("  app files:    " + appFiles.length + " (" + appFiles.join(", ") + ")");
   console.log("  screenshots:  " + shots.length + " (" + shots.join(", ") + ")");
   console.log("  dossier.json: " + dossierBytes + " bytes");
+  const copiedShots = readdirSync(join(out, "screenshots")).filter((f) =>
+    /\.(jpe?g|png)$/i.test(f)
+  );
+  console.log(
+    "  copied:       " +
+      appFiles.length +
+      " app files, " +
+      copiedShots.length +
+      " screenshots, dossier " +
+      dossierBytes +
+      " bytes"
+  );
+  console.log("OK: dossier ready");
 }
 
 main();
